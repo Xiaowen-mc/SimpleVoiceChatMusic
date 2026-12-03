@@ -34,6 +34,19 @@ public final class LyricTask implements Runnable {
 
     /** 每个组上一次是否显示了歌词（用于切歌/没歌词时清空 ActionBar） */
     private final Map<GroupManager, Boolean> showing = new ConcurrentHashMap<>();
+    private static final Map<String, List<NetEaseApi.LyricLine>> LYRIC_CACHE = new ConcurrentHashMap<>();
+
+    /** 网页用：取某首歌当前时间点的歌词行（无缓存返回 null）。 */
+    public static NetEaseApi.LyricLine cachedLine(com.sedmelluq.discord.lavaplayer.track.AudioTrack track,
+                                                  long position) {
+        List<NetEaseApi.LyricLine> lines = LYRIC_CACHE.get(track.getIdentifier());
+
+        if (lines == null && track.getInfo().uri != null) {
+            lines = LYRIC_CACHE.get(track.getInfo().uri);
+        }
+
+        return lines == null ? null : lineAt(lines, position);
+    }
 
     @Override
     public void run() {
@@ -153,6 +166,12 @@ public final class LyricTask implements Runnable {
             // 这首歌没有歌词：不显示
             clearIfNeeded(group, listeners);
             return;
+        }
+
+        LYRIC_CACHE.put(track.getIdentifier(), lines);
+
+        if (track.getInfo().uri != null) {
+            LYRIC_CACHE.put(track.getInfo().uri, lines);
         }
 
         long position = track.getPosition() + settings.lyricsOffsetMs();

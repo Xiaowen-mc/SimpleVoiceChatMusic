@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class TrackMetadata {
 
-    public record Meta(String title, String author) {
+    public record Meta(String title, String author, String cover) {
     }
 
     private static final Map<String, Meta> CACHE = new ConcurrentHashMap<>();
@@ -23,11 +23,17 @@ public final class TrackMetadata {
     }
 
     public static void put(@Nullable String key, @Nullable String title, @Nullable String author) {
+        put(key, title, author, "");
+    }
+
+    public static void put(@Nullable String key, @Nullable String title, @Nullable String author,
+                           @Nullable String cover) {
         if (key == null || key.isBlank() || title == null || title.isBlank()) {
             return;
         }
 
-        CACHE.put(key, new Meta(title.trim(), author == null ? "" : author.trim()));
+        CACHE.put(key, new Meta(title.trim(), author == null ? "" : author.trim(),
+                cover == null ? "" : cover.trim()));
     }
 
     @Nullable

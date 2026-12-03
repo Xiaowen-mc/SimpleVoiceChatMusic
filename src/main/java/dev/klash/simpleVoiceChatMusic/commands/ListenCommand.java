@@ -38,9 +38,7 @@ public class ListenCommand implements Command {
             Messages.send(player, "web.list-header");
 
             for (Group group : VoiceGroups.all()) {
-                String url = WebPlayerServer.link(isDefault(group) ? "/"
-                        : "/?room=" + java.net.URLEncoder.encode(
-                        VoiceGroups.roomId(group), java.nio.charset.StandardCharsets.UTF_8));
+                String url = WebPlayerServer.link("/");
 
                 Messages.send(player, "web.room-line",
                         Ph.raw("name", group.getName()),
@@ -61,9 +59,7 @@ public class ListenCommand implements Command {
 
         Messages.send(player, "web.url",
                 Ph.raw("name", group.getName()),
-                Ph.raw("url", WebPlayerServer.link(isDefault(group) ? "/"
-                        : "/?room=" + java.net.URLEncoder.encode(
-                        VoiceGroups.roomId(group), java.nio.charset.StandardCharsets.UTF_8))));
+                Ph.raw("url", WebPlayerServer.link("/")));
         return 0;
     }
 

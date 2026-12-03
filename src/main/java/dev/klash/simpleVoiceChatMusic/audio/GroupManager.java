@@ -158,6 +158,7 @@ public class GroupManager {
                     }
 
                     if (this.lavaplayer.provide(this.currentFrame)) {
+                        Spectrum.update(this.group.getId().toString(), this.currentFrame.getData());
                         for (StaticAudioChannel channel : this.connections.values()) {
                             try {
                                 channel.send(this.currentFrame.getData());

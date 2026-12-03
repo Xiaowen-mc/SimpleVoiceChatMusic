@@ -216,11 +216,6 @@ web:
   port: 14514
   # 对外地址，例如 http://你的域名:8080；留空则自动使用服务器 IP
   public-url: ""
-  # 访问令牌：链接必须带 ?token=...（首次打开后会种 HttpOnly 会话 Cookie）
-  # 留空会在启动时自动生成并写回本文件
-  token: ""
-  # 会话有效期（分钟）
-  session-minutes: 120
   # HTTPS（需要 PKCS12 证书，路径相对插件目录）
   ssl:
     enabled: false

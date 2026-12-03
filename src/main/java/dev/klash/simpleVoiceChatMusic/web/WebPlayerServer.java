@@ -35,13 +35,92 @@ import java.util.Map;
 public final class WebPlayerServer {
 
     /** 每个房间的播放实例：{ identHash, startedAt, lastPosition } */
+    private static final Map<String, String> COVERS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 解析封面：元数据 → 网易云详情 → 按歌名搜网易云。 */
+    private static String cover(AudioTrack track) {
+        if (track == null) {
+            return "";
+        }
+
+        String key = track.getIdentifier();
+        String cached = COVERS.get(key);
+
+        if (cached != null) {
+            return cached;
+        }
+
+        String cover = "";
+        var meta = dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(key);
+
+        if (meta == null && track.getInfo().uri != null) {
+            meta = dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getInfo().uri);
+        }
+
+        if (meta != null && meta.cover() != null && !meta.cover().isBlank()) {
+            cover = meta.cover();
+        }
+
+        String ident = track.getIdentifier();
+
+        if (cover.isEmpty() && ident != null && ident.startsWith("netease://")) {
+            cover = neteaseCover(Long.parseLong(ident.substring("netease://".length())));
+        }
+
+        if (cover.isEmpty()) {
+            String title = meta != null ? meta.title() : track.getInfo().title;
+            String author = meta != null ? meta.author() : track.getInfo().author;
+
+            if (title != null && !title.isBlank() && !title.equalsIgnoreCase("unknown title")) {
+                String q = (author == null || author.isBlank() ? title : title + " " + author).trim();
+
+                try {
+                    var songs = dev.klash.simpleVoiceChatMusic.audio.NetEaseApi.search(q, 1);
+
+                    if (!songs.isEmpty()) {
+                        cover = neteaseCover(songs.get(0).id());
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        COVERS.put(key, cover);
+        return cover;
+    }
+
+    private static String neteaseCover(long id) {
+        try {
+            String url = "https://music.163.com/api/song/detail?ids=%5B" + id + "%5D";
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                    java.net.URI.create(url).toURL().openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(2500);
+
+            try (java.io.InputStream in = conn.getInputStream()) {
+                com.google.gson.JsonObject root = com.google.gson.JsonParser.parseString(
+                        new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+                var songs = root.getAsJsonArray("songs");
+
+                if (songs != null && !songs.isEmpty()) {
+                    var album = songs.get(0).getAsJsonObject().getAsJsonObject("album");
+
+                    if (album != null && album.has("picUrl")) {
+                        return album.get("picUrl").getAsString();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        return "";
+    }
+
     private static final Map<String, long[]> PLAYBACK = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static volatile HttpServer server;
     private static volatile String publicUrl = "";
-    private static volatile String accessToken = "";
-    private static volatile int sessionMinutes = 120;
-    private static volatile byte[] sessionSecret = new byte[32];
     private static volatile boolean secureCookies = false;
     private static volatile String startError = "";
 
@@ -74,21 +153,7 @@ public final class WebPlayerServer {
         int port = plugin.getConfig().getInt("web.port", 14514);
         plugin.getLogger().info("Web player config: enabled=true, port=" + port
                 + ", ssl=" + plugin.getConfig().getBoolean("web.ssl.enabled", false));
-        accessToken = plugin.getConfig().getString("web.token", "");
-        accessToken = accessToken == null ? "" : accessToken.trim();
-
-        if (accessToken.isEmpty()) {
-            // 默认开启防盗：自动生成并写回配置
-            byte[] random = new byte[16];
-            new java.security.SecureRandom().nextBytes(random);
-            accessToken = java.util.HexFormat.of().formatHex(random);
-            plugin.getConfig().set("web.token", accessToken);
-            plugin.saveConfig();
-            plugin.getLogger().info("Generated web access token: " + accessToken);
-        }
-        sessionMinutes = Math.max(5, plugin.getConfig().getInt("web.session-minutes", 120));
         secureCookies = plugin.getConfig().getBoolean("web.ssl.enabled", false);
-        new java.security.SecureRandom().nextBytes(sessionSecret);
         String configured = plugin.getConfig().getString("web.public-url", "");
 
         if (configured != null && !configured.isBlank()) {
@@ -129,8 +194,7 @@ public final class WebPlayerServer {
             }));
             created.start();
             server = created;
-            plugin.getLogger().info("Web player listening on " + publicUrl
-                    + (accessToken.isEmpty() ? " (no token)" : " (token required)"));
+            plugin.getLogger().info("Web player listening on " + publicUrl);
         } catch (Exception e) {
             startError = e.getClass().getSimpleName() + ": " + e.getMessage();
             plugin.getLogger().warning("Could not start web player: " + startError);
@@ -150,21 +214,18 @@ public final class WebPlayerServer {
         try {
             securityHeaders(exchange);
 
-            if (!accessToken.isEmpty() && !authorized(exchange)) {
-                deny(exchange);
-                return;
-            }
-
             String path = exchange.getRequestURI().getPath();
 
             switch (path) {
                 case "/", "/index.html" -> writeText(exchange, 200, "text/html; charset=utf-8", page());
                 case "/api/rooms" -> writeText(exchange, 200, "application/json; charset=utf-8", rooms());
+                case "/api/spectra" -> writeText(exchange, 200, "application/json; charset=utf-8", spectra());
                 case "/api/now" -> writeText(exchange, 200, "application/json; charset=utf-8",
                         now(query(exchange).get("room")));
                 case "/api/default" -> writeText(exchange, 200, "application/json; charset=utf-8",
                         defaultInfo());
                 case "/media" -> media(exchange);
+                case "/cover" -> coverProxy(exchange);
                 default -> writeText(exchange, 404, "text/plain; charset=utf-8", "not found");
             }
         } catch (Exception e) {
@@ -214,101 +275,10 @@ public final class WebPlayerServer {
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src *");
     }
 
-    private static boolean authorized(HttpExchange exchange) {
-        String query = exchange.getRequestURI().getQuery();
-
-        if (query != null) {
-            for (String part : query.split("&")) {
-                if (part.startsWith("token=")) {
-                    String value = java.net.URLDecoder.decode(part.substring(6), StandardCharsets.UTF_8);
-
-                    if (java.security.MessageDigest.isEqual(value.getBytes(StandardCharsets.UTF_8),
-                            accessToken.getBytes(StandardCharsets.UTF_8))) {
-                        issueCookie(exchange);
-                        return true;
-                    }
-                }
-            }
-        }
-
-        String cookie = exchange.getRequestHeaders().getFirst("Cookie");
-
-        if (cookie == null) {
-            return false;
-        }
-
-        for (String part : cookie.split(";")) {
-            String trimmed = part.trim();
-
-            if (trimmed.startsWith("svcm_session=")) {
-                return verifySession(trimmed.substring("svcm_session=".length()));
-            }
-        }
-
-        return false;
-    }
-
-    private static void issueCookie(HttpExchange exchange) {
-        long expires = System.currentTimeMillis() + sessionMinutes * 60_000L;
-        String value = expires + "." + sign(String.valueOf(expires));
-        String cookie = "svcm_session=" + value + "; Path=/; Max-Age=" + (sessionMinutes * 60)
-                + "; HttpOnly; SameSite=Lax" + (secureCookies ? "; Secure" : "");
-        exchange.getResponseHeaders().add("Set-Cookie", cookie);
-    }
-
-    private static boolean verifySession(String value) {
-        int dot = value.indexOf('.');
-
-        if (dot <= 0) {
-            return false;
-        }
-
-        try {
-            long expires = Long.parseLong(value.substring(0, dot));
-            String sign = value.substring(dot + 1);
-
-            if (expires < System.currentTimeMillis()) {
-                return false;
-            }
-
-            return java.security.MessageDigest.isEqual(sign.getBytes(StandardCharsets.UTF_8),
-                    sign(String.valueOf(expires)).getBytes(StandardCharsets.UTF_8));
-        } catch (NumberFormatException e) {
-            return false;
-        }
-    }
-
-    private static String sign(String data) {
-        try {
-            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
-            mac.init(new javax.crypto.spec.SecretKeySpec(sessionSecret, "HmacSHA256"));
-            return java.util.HexFormat.of().formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    private static void deny(HttpExchange exchange) throws java.io.IOException {
-        writeText(exchange, 401, "text/html; charset=utf-8",
-                "<!doctype html><meta charset=utf-8><title>需要访问令牌</title>"
-                        + "<body style='font-family:system-ui;background:#0b1020;color:#e6f2ff;"
-                        + "display:flex;align-items:center;justify-content:center;height:100vh'>"
-                        + "<div style='text-align:center'><h2>🔒 需要访问令牌</h2>"
-                        + "<p style='color:#8aa2c2'>请使用带 <code>?token=...</code> 的完整链接打开本页</p>"
-                        + "<p style='color:#5f7290;font-size:13px'>令牌由服主在 config.yml 的 web.token 设置</p></div>");
-    }
-
-    /** 生成带令牌的收听链接 */
+    /** 统一网页地址（无需令牌） */
     public static String link(String path) {
         String normalized = path.startsWith("/") ? path : "/" + path;
-        String base = publicUrl + normalized;
-
-        if (accessToken.isEmpty()) {
-            return base;
-        }
-
-        return base + (base.contains("?") ? "&" : "?") + "token="
-                + java.net.URLEncoder.encode(accessToken, StandardCharsets.UTF_8);
+        return publicUrl + normalized;
     }
 
     private static String defaultInfo() {
@@ -334,11 +304,28 @@ public final class WebPlayerServer {
             String[] display = track == null ? new String[]{"", ""} : display(track);
             entry.addProperty("title", display[0]);
             entry.addProperty("author", display[1]);
+            entry.addProperty("cover", cover(track));
             array.add(entry);
         }
 
         JsonObject root = new JsonObject();
         root.add("rooms", array);
+        return root.toString();
+    }
+
+    private static String spectra() {
+        JsonObject root = new JsonObject();
+
+        for (Group group : VoiceGroups.all()) {
+            com.google.gson.JsonArray arr = new com.google.gson.JsonArray();
+
+            for (float band : dev.klash.simpleVoiceChatMusic.audio.Spectrum.get(group.getId().toString())) {
+                arr.add(Math.round(band * 100f) / 100f);
+            }
+
+            root.add(VoiceGroups.roomId(group), arr);
+        }
+
         return root.toString();
     }
 
@@ -379,9 +366,62 @@ public final class WebPlayerServer {
                     && (uri.startsWith("http://") || uri.startsWith("https://")));
             // 每次播放实例都不同，用于网页判断“换歌/重播”
             root.addProperty("startedAt", startedAt(manager.getGroup().getId().toString(), track));
+            de.maxhenkel.voicechat.api.Group g = manager.getGroup();
+            long pos = track.getPosition();
+            var line = dev.klash.simpleVoiceChatMusic.ui.LyricTask.cachedLine(track, pos);
+            root.addProperty("lyric", line == null ? "" : line.text());
+            root.addProperty("cover", cover(track));
         }
 
         return root.toString();
+    }
+
+    private static void coverProxy(HttpExchange exchange) throws java.io.IOException {
+        try {
+            String roomId = query(exchange).get("room");
+            GroupManager manager = roomId == null ? null : find(roomId);
+
+            if (manager == null || manager.getPlayer().getPlayingTrack() == null) {
+                exchange.sendResponseHeaders(404, -1);
+                return;
+            }
+
+            AudioTrack track = manager.getPlayer().getPlayingTrack();
+            String coverUrl = cover(track);
+
+            if (coverUrl == null || coverUrl.isBlank()) {
+                exchange.sendResponseHeaders(404, -1);
+                return;
+            }
+
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                    java.net.URI.create(coverUrl).toURL().openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+            conn.setRequestProperty("Referer", "https://www.bilibili.com/");
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(4000);
+            byte[] bytes;
+
+            try (java.io.InputStream in = conn.getInputStream()) {
+                bytes = in.readAllBytes();
+            }
+
+            String type = conn.getContentType();
+
+            if (type == null || type.isBlank()) {
+                type = "image/jpeg";
+            }
+
+            exchange.getResponseHeaders().set("Content-Type", type);
+            exchange.getResponseHeaders().set("Cache-Control", "public, max-age=3600");
+            exchange.sendResponseHeaders(200, bytes.length);
+
+            try (java.io.OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        } catch (Exception e) {
+            exchange.sendResponseHeaders(404, -1);
+        }
     }
 
     private static void media(HttpExchange exchange) throws java.io.IOException {

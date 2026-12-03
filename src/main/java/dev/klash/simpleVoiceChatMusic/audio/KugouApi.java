@@ -42,6 +42,22 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public final class KugouApi {
 
+    private static final Map<String, String> COVERS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static String coverOf(String urlOrIdentifier) {
+        if (urlOrIdentifier == null) {
+            return "";
+        }
+
+        String cover = COVERS.get(urlOrIdentifier);
+
+        if ((cover == null || cover.isBlank()) && URL_TO_ID.containsKey(urlOrIdentifier)) {
+            cover = COVERS.get(URL_TO_ID.get(urlOrIdentifier));
+        }
+
+        return cover == null ? "" : cover;
+    }
+
     public record Song(String identifier, String title, String artist, long durationMs, boolean vip) {
         public String displayName() {
             return artist == null || artist.isBlank() ? title : artist + " - " + title;
@@ -182,6 +198,22 @@ public final class KugouApi {
             boolean vip = longOf(item, "PayType") == 3 || longOf(item, "Price") > 0;
             Song song = new Song(scheme + hash + "/" + albumId + "/" + audioId,
                     title, stringOf(item, "SingerName"), duration, vip);
+            String img = stringOf(item, "img");
+
+            if (img == null || img.isBlank()) {
+                img = stringOf(item, "Image");
+            }
+
+            if (img != null && !img.isBlank()) {
+                img = img.replace("{size}", "400");
+
+                if (img.startsWith("//")) {
+                    img = "https:" + img;
+                }
+
+                COVERS.put(song.identifier(), img);
+            }
+
             META.put(song.identifier(), song);
             songs.add(song);
         }

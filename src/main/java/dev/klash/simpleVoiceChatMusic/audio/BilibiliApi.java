@@ -122,6 +122,8 @@ public final class BilibiliApi {
     }
 
     /** 解析目标：BV 号 / av 号 / 番剧 ep / 番剧 season，外加分 P 序号 */
+    private static final Map<String, String> PICS = new java.util.concurrent.ConcurrentHashMap<>();
+
     public record Ref(String bvid, long aid, int page, long epId, long seasonId) {
     }
 
@@ -251,7 +253,7 @@ public final class BilibiliApi {
 
         String display = author.isBlank() ? title : author + " - " + title;
         TITLES.put(audioUrl, display);
-        TrackMetadata.put(audioUrl, title, author);
+        TrackMetadata.put(audioUrl, title, author, PICS.getOrDefault(ref.bvid(), ""));
 
         return new Audio(audioUrl, title, author);
     }
@@ -628,6 +630,12 @@ public final class BilibiliApi {
 
             String title = cleanTitle(string(item, "title"));
             String author = string(item, "author");
+
+            String pic = string(item, "pic");
+
+            if (pic != null && !pic.isBlank()) {
+                PICS.put(bvid, pic.startsWith("//") ? "https:" + pic : pic);
+            }
 
             result.add(new Video(bvid, title, author, parseDuration(string(item, "duration"))));
         }

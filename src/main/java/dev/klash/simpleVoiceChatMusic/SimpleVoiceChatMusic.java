@@ -209,7 +209,7 @@ public final class SimpleVoiceChatMusic extends JavaPlugin implements TabComplet
         subCommands.put("source", new SourceCommand());
         subCommands.put("loop", new LoopCommand());
         subCommands.put("collect", new CollectCommand());
-        subCommands.put("listen", new ListenCommand());
+        subCommands.put("web", new ListenCommand());
         subCommands.put("register", (player, args) -> {
             if (!player.hasPermission("simplevoicechatmusic.admin")) {
                 Messages.send(player, "general.no-permission");
