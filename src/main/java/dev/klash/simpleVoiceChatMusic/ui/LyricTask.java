@@ -95,8 +95,13 @@ public final class LyricTask implements Runnable {
         NetEaseApi.Song song = NetEaseApi.metaFor(track.getIdentifier());
         List<NetEaseApi.LyricLine> lines;
 
-        if (track.getIdentifier().startsWith("kugou://")
-                || track.getIdentifier().startsWith("kugouconcept://")) {
+        String kugouId = KugouApi.identifierOf(track.getIdentifier());
+
+        if (kugouId == null) {
+            kugouId = KugouApi.identifierOf(track.getInfo().uri);
+        }
+
+        if (kugouId != null) {
             dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.Meta kugouMeta =
                     dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getInfo().uri);
 
@@ -105,7 +110,7 @@ public final class LyricTask implements Runnable {
             }
             String kugouTitle = kugouMeta != null ? kugouMeta.title() : track.getInfo().title;
             String kugouArtist = kugouMeta != null ? kugouMeta.author() : track.getInfo().author;
-            lines = KugouApi.lyricsFor(track.getIdentifier(), track.getDuration(),
+            lines = KugouApi.lyricsFor(kugouId, track.getDuration(),
                     kugouTitle, kugouArtist);
 
             if (lines == null) {

@@ -125,6 +125,9 @@ public final class KugouApi {
     /** 设备注册后缓存的 dfid / mid */
     private static final Map<String, String[]> DEVICE = new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** 音频直链 → 原始 kugou:// 标识，用于歌词等按曲目信息查询 */
+    private static final Map<String, String> URL_TO_ID = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** 搜索结果的元数据（用于聊天栏显示歌名/作者） */
     private static final Map<String, Song> META = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -184,6 +187,26 @@ public final class KugouApi {
         }
 
         return songs;
+    }
+
+    public static void remember(String url, String identifier) {
+        if (url != null && !url.isBlank() && identifier != null && !identifier.isBlank()) {
+            URL_TO_ID.put(url, identifier);
+        }
+    }
+
+    /** 传入直链或标识，返回对应的 kugou:// / kugouconcept:// 标识；不是酷狗则返回 null */
+    @Nullable
+    public static String identifierOf(String urlOrId) {
+        if (urlOrId == null || urlOrId.isBlank()) {
+            return null;
+        }
+
+        if (urlOrId.startsWith("kugou://") || urlOrId.startsWith("kugouconcept://")) {
+            return urlOrId;
+        }
+
+        return URL_TO_ID.get(urlOrId);
     }
 
     @Nullable

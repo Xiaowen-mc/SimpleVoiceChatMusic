@@ -365,6 +365,7 @@ public class PlayCommand implements Command {
                     return;
                 }
 
+                KugouApi.remember(url, identifier);
                 KugouApi.Song meta = KugouApi.metaFor(identifier);
 
                 if (meta != null) {
