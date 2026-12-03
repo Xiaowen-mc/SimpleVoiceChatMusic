@@ -5,8 +5,11 @@ api-version: '1.21'
 authors: [ GavinGoGaming, MrTron ]
 depend: [ voicechat ]
 description: >-
-  Simple Voice Chat Music 的 Paper 移植版：在语音聊天组里一起听歌，
-  支持 B 站 / 网易云 / YouTube / SoundCloud / 直链、图形菜单、滚动歌词与循环播放。
+  Play music in Simple Voice Chat groups. Supports Bilibili, NetEase Cloud Music,
+  Kugou and Kugou Concept sources, live lyrics and a unified public web player
+  with real-time spectrum. Commands: /music play, search, queue, skip, pause,
+  resume, stop, volume, loop, menu, web, login, collect, favourites, catalogue,
+  source, lang, bassboost.
 commands:
   music:
     description: Play music in voice chat.
