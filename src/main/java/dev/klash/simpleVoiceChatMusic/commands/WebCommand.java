@@ -14,12 +14,12 @@ import org.bukkit.entity.Player;
  * 网页收听：给基岩/网页玩家选择要收听的语音组。
  *
  * <pre>
- * /music listen            列出所有房间
- * /music listen &lt;房间&gt;   获取该房间的网页链接
- * /music listen off        停止网页收听
+ * /music web            列出所有房间
+ * /music web &lt;房间&gt;   获取该房间的网页链接
+ * /music web off        停止网页收听
  * </pre>
  */
-public class ListenCommand implements Command {
+public class WebCommand implements Command {
 
     @Override
     public int execute(Player player, String[] args) {

@@ -5,7 +5,7 @@ import dev.klash.simpleVoiceChatMusic.audio.MusicManager;
 import dev.klash.simpleVoiceChatMusic.commands.BassboostCommand;
 import dev.klash.simpleVoiceChatMusic.commands.KillCommand;
 import dev.klash.simpleVoiceChatMusic.commands.LangCommand;
-import dev.klash.simpleVoiceChatMusic.commands.ListenCommand;
+import dev.klash.simpleVoiceChatMusic.commands.WebCommand;
 import dev.klash.simpleVoiceChatMusic.commands.MenuCommand;
 import dev.klash.simpleVoiceChatMusic.commands.LoginCommand;
 import dev.klash.simpleVoiceChatMusic.commands.CatalogueCommand;
@@ -209,7 +209,7 @@ public final class SimpleVoiceChatMusic extends JavaPlugin implements TabComplet
         subCommands.put("source", new SourceCommand());
         subCommands.put("loop", new LoopCommand());
         subCommands.put("collect", new CollectCommand());
-        subCommands.put("web", new ListenCommand());
+        subCommands.put("web", new WebCommand());
         subCommands.put("register", (player, args) -> {
             if (!player.hasPermission("simplevoicechatmusic.admin")) {
                 Messages.send(player, "general.no-permission");

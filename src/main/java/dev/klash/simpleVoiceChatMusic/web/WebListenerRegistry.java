@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 网页/基岩玩家的“收听组”绑定。
  *
  * <p>基岩玩家（Geyser）没有 SVC 连接，无法通过 SVC 判断所在语音组；
- * 用 {@code /music listen <组>} 绑定一个组后，播放相关指令以该组为准。</p>
+ * 用 {@code /music web <组>} 绑定一个组后，播放相关指令以该组为准。</p>
  */
 public final class WebListenerRegistry {
 
