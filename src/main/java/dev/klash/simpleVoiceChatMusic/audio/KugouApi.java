@@ -808,6 +808,130 @@ public final class KugouApi {
         return builder.toString();
     }
 
+    private static List<NetEaseApi.LyricLine> fetchKrc(String id, String accesskey) {
+        try {
+            String download = httpGet("https://lyrics.kugou.com/download?ver=1&client=pc&id="
+                    + urlEncode(id) + "&accesskey=" + urlEncode(accesskey)
+                    + "&fmt=krc&charset=utf8", null);
+            JsonObject root = JsonParser.parseString(download).getAsJsonObject();
+            String content = stringOf(root, "content");
+
+            return content.isEmpty() ? List.of() : parseKrc(content);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private static List<NetEaseApi.LyricLine> fetchLrc(String id, String accesskey) {
+        try {
+            String download = httpGet("https://lyrics.kugou.com/download?ver=1&client=pc&id="
+                    + urlEncode(id) + "&accesskey=" + urlEncode(accesskey)
+                    + "&fmt=lrc&charset=utf8", null);
+            JsonObject root = JsonParser.parseString(download).getAsJsonObject();
+            String content = stringOf(root, "content");
+
+            if (content.isEmpty()) {
+                return List.of();
+            }
+
+            String lrc = new String(Base64.getDecoder().decode(content), StandardCharsets.UTF_8);
+            return NetEaseApi.parseLyric(lrc);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    /** 解码酷狗 KRC（krc1 + XOR + zlib），返回逐行歌词；时间戳精确到毫秒 */
+    private static List<NetEaseApi.LyricLine> parseKrc(String base64) {
+        List<NetEaseApi.LyricLine> lines = new java.util.ArrayList<>();
+
+        try {
+            byte[] raw = Base64.getDecoder().decode(base64);
+            int skip = raw.length > 4 && raw[0] == 'k' && raw[1] == 'r' && raw[2] == 'c' ? 4 : 0;
+            byte[] key = {0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47,
+                    0x51, 0x36, 0x31, 0x2d, (byte) 0xce, (byte) 0xd2, 0x6e, 0x69};
+            byte[] data = new byte[raw.length - skip];
+
+            for (int i = 0; i < data.length; i++) {
+                data[i] = (byte) (raw[skip + i] ^ key[i % 16]);
+            }
+
+            java.util.zip.Inflater inflater = new java.util.zip.Inflater();
+            inflater.setInput(data);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+
+            while (!inflater.finished()) {
+                int count = inflater.inflate(buffer);
+
+                if (count == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                out.write(buffer, 0, count);
+            }
+
+            inflater.end();
+
+            String text = out.toString(StandardCharsets.UTF_8);
+            long offset = 0L;
+            java.util.regex.Pattern offsetPattern =
+                    java.util.regex.Pattern.compile("\\[offset:\\s*([+-]?\\d+)\\]");
+
+            for (String line : text.split("\r?\n")) {
+                java.util.regex.Matcher offsetMatcher = offsetPattern.matcher(line);
+
+                if (offsetMatcher.find()) {
+                    try {
+                        offset = Long.parseLong(offsetMatcher.group(1));
+                    } catch (NumberFormatException ignored) {
+                        offset = 0L;
+                    }
+                }
+            }
+
+            java.util.regex.Pattern timePattern =
+                    java.util.regex.Pattern.compile("^\\[(\\d+),(\\d+)]");
+            java.util.regex.Pattern tagPattern = java.util.regex.Pattern.compile("<[^>]*>");
+
+            for (String line : text.split("\r?\n")) {
+                java.util.regex.Matcher matcher = timePattern.matcher(line);
+
+                if (!matcher.find()) {
+                    continue;
+                }
+
+                long start = Long.parseLong(matcher.group(1));
+                String rest = line.substring(matcher.end());
+                StringBuilder content = new StringBuilder();
+                java.util.regex.Matcher tag = tagPattern.matcher(rest);
+                int last = 0;
+
+                while (tag.find()) {
+                    content.append(rest, last, tag.start());
+                    last = tag.end();
+                }
+
+                content.append(rest.substring(last));
+                String value = content.toString().trim();
+
+                if (!value.isEmpty()) {
+                    lines.add(new NetEaseApi.LyricLine(Math.max(0L, start - offset), value));
+                }
+            }
+
+            lines.sort(java.util.Comparator.comparingLong(NetEaseApi.LyricLine::timeMs));
+        } catch (Exception e) {
+            return List.of();
+        }
+
+        return lines;
+    }
+
     private static List<NetEaseApi.LyricLine> tryCandidates(List<JsonObject> candidates,
                                                              long durationMs, String title, String artist) {
         if (candidates == null || candidates.isEmpty()) {
@@ -861,18 +985,11 @@ public final class KugouApi {
             }
 
             try {
-                String download = httpGet("https://lyrics.kugou.com/download?ver=1&client=pc&id="
-                        + urlEncode(id) + "&accesskey=" + urlEncode(accesskey)
-                        + "&fmt=lrc&charset=utf8", null);
-                JsonObject lyricRoot = JsonParser.parseString(download).getAsJsonObject();
-                String content = stringOf(lyricRoot, "content");
+                List<NetEaseApi.LyricLine> parsed = fetchKrc(id, accesskey);
 
-                if (content.isEmpty()) {
-                    continue;
+                if (parsed.size() < 4) {
+                    parsed = fetchLrc(id, accesskey);
                 }
-
-                String lrc = new String(Base64.getDecoder().decode(content), StandardCharsets.UTF_8);
-                List<NetEaseApi.LyricLine> parsed = NetEaseApi.parseLyric(lrc);
 
                 if (parsed.size() > best.size()) {
                     best = parsed;
