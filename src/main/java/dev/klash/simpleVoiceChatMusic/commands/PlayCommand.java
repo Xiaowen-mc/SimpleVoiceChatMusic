@@ -370,7 +370,8 @@ public class PlayCommand implements Command {
 
                 if (meta != null) {
                     dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.put(url,
-                            meta.title(), meta.artist(), KugouApi.coverOf(identifier));
+                            meta.title(), meta.artist(), KugouApi.coverOf(identifier),
+                            identifier.startsWith("kugouconcept://") ? "kugouconcept" : "kugou");
                 }
 
                 runPlayTask(context, url);

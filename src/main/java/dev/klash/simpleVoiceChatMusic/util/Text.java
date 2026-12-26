@@ -30,6 +30,26 @@ public final class Text {
     }
 
     /**
+     * 按字符生成颜色渐变组件（左到右）。
+     */
+    public static Component gradient(String text, TextColor from, TextColor to) {
+        String value = text == null ? "" : text;
+        Component result = Component.empty();
+        int count = value.length();
+
+        for (int i = 0; i < count; i++) {
+            float ratio = count <= 1 ? 0f : (float) i / (count - 1);
+            int red = Math.round(from.red() + (to.red() - from.red()) * ratio);
+            int green = Math.round(from.green() + (to.green() - from.green()) * ratio);
+            int blue = Math.round(from.blue() + (to.blue() - from.blue()) * ratio);
+            result = result.append(Component.text(String.valueOf(value.charAt(i)))
+                    .color(TextColor.color(red, green, blue)));
+        }
+
+        return result;
+    }
+
+    /**
      * 截断过长的文本，避免超长标题刷屏。
      *
      * @param text      原始文本

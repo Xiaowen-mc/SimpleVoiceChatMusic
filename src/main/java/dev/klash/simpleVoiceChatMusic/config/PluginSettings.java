@@ -74,6 +74,7 @@ public final class PluginSettings {
     private final int allSourcesPerSourceLimit;
 
     private final boolean lyricsEnabled;
+    private final boolean lyricsSubtitle;
     private final int lyricsUpdateIntervalTicks;
     private final int lyricsOffsetMs;
     private final String lyricsColor;
@@ -104,7 +105,7 @@ public final class PluginSettings {
                            boolean netEaseEnabled, String netEaseQuality,
                            String defaultSource,
                            boolean allSourcesYoutube, boolean allSourcesSoundcloud, int allSourcesPerSourceLimit,
-                           boolean lyricsEnabled, int lyricsUpdateIntervalTicks, int lyricsOffsetMs, String lyricsColor,
+                           boolean lyricsEnabled, boolean lyricsSubtitle, int lyricsUpdateIntervalTicks, int lyricsOffsetMs, String lyricsColor,
                            boolean lyricsBold, String lyricsFont,
                            int playCooldownMs, BilibiliOptions bilibili) {
         this.maxQueueSize = maxQueueSize;
@@ -147,6 +148,7 @@ public final class PluginSettings {
         this.allSourcesSoundcloud = allSourcesSoundcloud;
         this.allSourcesPerSourceLimit = allSourcesPerSourceLimit;
         this.lyricsEnabled = lyricsEnabled;
+        this.lyricsSubtitle = lyricsSubtitle;
         this.lyricsUpdateIntervalTicks = lyricsUpdateIntervalTicks;
         this.lyricsOffsetMs = lyricsOffsetMs;
         this.lyricsColor = lyricsColor;
@@ -238,6 +240,7 @@ public final class PluginSettings {
         }
 
         boolean lyricsEnabled = config.getBoolean("lyrics.enabled", true);
+        boolean lyricsSubtitle = config.getBoolean("lyrics.subtitle", true);
         int lyricsUpdateIntervalTicks = clamp(config.getInt("lyrics.update-interval-ticks", 10), 2, 100);
         int lyricsOffsetMs = config.getInt("lyrics.offset-ms", 0);
         String lyricsColor = config.getString("lyrics.color", "blue");
@@ -270,7 +273,7 @@ public final class PluginSettings {
                 configVersion, menuEnabled, menuQueuePageSize, menuPreviewCount, menuSearchResults,
                 netEaseEnabled, netEaseQuality, defaultSource.trim(),
                 allSourcesYoutube, allSourcesSoundcloud, allSourcesPerSourceLimit,
-                lyricsEnabled, lyricsUpdateIntervalTicks, lyricsOffsetMs, lyricsColor.trim(),
+                lyricsEnabled, lyricsSubtitle, lyricsUpdateIntervalTicks, lyricsOffsetMs, lyricsColor.trim(),
                 lyricsBold, lyricsFont.trim(),
                 playCooldown, bilibili);
     }
@@ -458,6 +461,11 @@ public final class PluginSettings {
         return lyricsEnabled;
     }
 
+    /** 是否允许标题副标题栏显示歌词（玩家可自行开关） */
+    public boolean lyricsSubtitleEnabled() {
+        return lyricsSubtitle;
+    }
+
     public int lyricsUpdateIntervalTicks() {
         return lyricsUpdateIntervalTicks;
     }
@@ -504,7 +512,7 @@ public final class PluginSettings {
             true, "音乐", "", true,
             1, true, 20, 3, 100,
             true, "exhigh", "all", false, false, 10,
-            true, 10, 0, "blue", true, "",
+            true, true, 10, 0, "blue", true, "",
             1000,
             new BilibiliOptions(true, DEFAULT_BILIBILI_SEARCH, DEFAULT_BILIBILI_VIEW, DEFAULT_BILIBILI_VIEW_AID,
                     DEFAULT_BILIBILI_PLAY, DEFAULT_BILIBILI_PGC_SEASON, DEFAULT_BILIBILI_PGC_PLAY, true));

@@ -253,7 +253,7 @@ public final class BilibiliApi {
 
         String display = author.isBlank() ? title : author + " - " + title;
         TITLES.put(audioUrl, display);
-        TrackMetadata.put(audioUrl, title, author, PICS.getOrDefault(ref.bvid(), ""));
+        TrackMetadata.put(audioUrl, title, author, PICS.getOrDefault(ref.bvid(), ""), "bilibili");
 
         return new Audio(audioUrl, title, author);
     }
@@ -329,7 +329,7 @@ public final class BilibiliApi {
         }
 
         TITLES.put(audioUrl, title);
-        TrackMetadata.put(audioUrl, title, "");
+        TrackMetadata.put(audioUrl, title, "", "", "bilibili");
         return new Audio(audioUrl, title, "");
     }
 

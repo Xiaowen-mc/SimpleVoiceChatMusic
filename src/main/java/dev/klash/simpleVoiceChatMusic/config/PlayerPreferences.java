@@ -71,8 +71,8 @@ public final class PlayerPreferences {
         }
     }
 
-    private record Pref(@Nullable Source source, boolean hideLyrics, boolean hideProgress) {
-        static final Pref EMPTY = new Pref(null, false, false);
+    private record Pref(@Nullable Source source, boolean lyricsEnabled, boolean progressEnabled, boolean subtitleLyrics, String lyricColor) {
+        static final Pref EMPTY = new Pref(null, true, true, false, "default");
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -107,7 +107,7 @@ public final class PlayerPreferences {
 
                 if (value.isJsonPrimitive()) {
                     // 旧格式：uuid -> "netease"
-                    CACHE.put(uuid, new Pref(Source.fromInput(value.getAsString()), false, false));
+                    CACHE.put(uuid, new Pref(Source.fromInput(value.getAsString()), true, true, false, "default"));
                     continue;
                 }
 
@@ -116,10 +116,27 @@ public final class PlayerPreferences {
                 }
 
                 JsonObject object = value.getAsJsonObject();
+
+                // 兼容旧字段 hideLyrics / hideProgress（取反迁移）
+                boolean lyricsEnabled = object.has("lyrics")
+                        ? boolOf(object, "lyrics")
+                        : (!object.has("hideLyrics") || !boolOf(object, "hideLyrics"));
+                boolean progressEnabled = object.has("progress")
+                        ? boolOf(object, "progress")
+                        : (!object.has("hideProgress") || !boolOf(object, "hideProgress"));
+
+                String lyricColor = stringOf(object, "lyricColor");
+
+                if (lyricColor == null || lyricColor.isBlank()) {
+                    lyricColor = "default";
+                }
+
                 CACHE.put(uuid, new Pref(
                         Source.fromInput(stringOf(object, "source")),
-                        boolOf(object, "hideLyrics"),
-                        boolOf(object, "hideProgress")));
+                        lyricsEnabled,
+                        progressEnabled,
+                        boolOf(object, "subtitleLyrics"),
+                        lyricColor));
             }
         } catch (Exception e) {
             SimpleVoiceChatMusic.LOGGER.warning("Could not load player preferences: " + e.getMessage());
@@ -143,33 +160,57 @@ public final class PlayerPreferences {
     }
 
     public static void setSource(Player player, Source source) {
-        update(player, pref -> new Pref(source, pref.hideLyrics(), pref.hideProgress()));
+        update(player, pref -> new Pref(source, pref.lyricsEnabled(), pref.progressEnabled(), pref.subtitleLyrics(), pref.lyricColor()));
     }
 
     public static void clearSource(Player player) {
-        update(player, pref -> new Pref(null, pref.hideLyrics(), pref.hideProgress()));
+        update(player, pref -> new Pref(null, pref.lyricsEnabled(), pref.progressEnabled(), pref.subtitleLyrics(), pref.lyricColor()));
     }
 
     // ------------------------------------------------------------ action bar
 
-    public static boolean hideLyrics(Player player) {
+    public static boolean lyricsEnabled(Player player) {
         Pref pref = CACHE.get(player.getUniqueId());
-        return pref != null && pref.hideLyrics();
+        return pref == null || pref.lyricsEnabled();
     }
 
-    public static void setHideLyrics(Player player, boolean hidden) {
-        update(player, pref -> new Pref(pref.source(), hidden, pref.hideProgress()));
+    public static void setLyricsEnabled(Player player, boolean enabled) {
+        update(player, pref -> new Pref(pref.source(), enabled, pref.progressEnabled(), pref.subtitleLyrics(), pref.lyricColor()));
+    }
+
+    // ------------------------------------------------------- subtitle lyrics
+
+    public static boolean subtitleLyrics(Player player) {
+        Pref pref = CACHE.get(player.getUniqueId());
+        return pref != null && pref.subtitleLyrics();
+    }
+
+    public static void setSubtitleLyrics(Player player, boolean enabled) {
+        update(player, pref -> new Pref(pref.source(), pref.lyricsEnabled(), pref.progressEnabled(), enabled, pref.lyricColor()));
     }
 
     // -------------------------------------------------------------- boss bar
 
-    public static boolean hideProgress(Player player) {
+    public static boolean progressEnabled(Player player) {
         Pref pref = CACHE.get(player.getUniqueId());
-        return pref != null && pref.hideProgress();
+        return pref == null || pref.progressEnabled();
     }
 
-    public static void setHideProgress(Player player, boolean hidden) {
-        update(player, pref -> new Pref(pref.source(), pref.hideLyrics(), hidden));
+    public static void setProgressEnabled(Player player, boolean enabled) {
+        update(player, pref -> new Pref(pref.source(), pref.lyricsEnabled(), enabled, pref.subtitleLyrics(), pref.lyricColor()));
+    }
+
+    // ----------------------------------------------------------- lyric color
+
+    /** 玩家自定义歌词颜色；"default" 表示跟随服务器配置 */
+    public static String lyricColor(Player player) {
+        Pref pref = CACHE.get(player.getUniqueId());
+        return pref == null ? "default" : pref.lyricColor();
+    }
+
+    public static void setLyricColor(Player player, String colorId) {
+        update(player, pref -> new Pref(pref.source(), pref.lyricsEnabled(),
+                pref.progressEnabled(), pref.subtitleLyrics(), colorId));
     }
 
     // ---------------------------------------------------------------- storage
@@ -200,8 +241,10 @@ public final class PlayerPreferences {
                     object.addProperty("source", pref.source().id());
                 }
 
-                object.addProperty("hideLyrics", pref.hideLyrics());
-                object.addProperty("hideProgress", pref.hideProgress());
+                object.addProperty("lyrics", pref.lyricsEnabled());
+                object.addProperty("progress", pref.progressEnabled());
+                object.addProperty("subtitleLyrics", pref.subtitleLyrics());
+                object.addProperty("lyricColor", pref.lyricColor());
 
                 root.add(uuid.toString(), object);
             });

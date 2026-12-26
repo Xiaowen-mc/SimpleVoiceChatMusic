@@ -12,6 +12,8 @@ import dev.klash.simpleVoiceChatMusic.i18n.Ph;
 import dev.klash.simpleVoiceChatMusic.util.Text;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.title.Title;
+import java.time.Duration;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -35,6 +37,41 @@ public final class LyricTask implements Runnable {
     /** 每个组上一次是否显示了歌词（用于切歌/没歌词时清空 ActionBar） */
     private final Map<GroupManager, Boolean> showing = new ConcurrentHashMap<>();
     private static final Map<String, List<NetEaseApi.LyricLine>> LYRIC_CACHE = new ConcurrentHashMap<>();
+    private final Map<UUID, SubtitleState> subtitleShown = new ConcurrentHashMap<>();
+
+    private record SubtitleState(String track, long lineTime) {
+    }
+
+    private static LyricTask last;
+
+    public LyricTask() {
+        last = this;
+    }
+
+    /** 组结束/关闭时立刻清掉歌词（ActionBar + 副标题），避免残留到超时。 */
+    public static void clearForGroup(GroupManager group) {
+        if (last == null || group == null) {
+            return;
+        }
+
+        List<UUID> listeners = List.copyOf(group.listenerIds());
+        last.showing.remove(group);
+
+        for (UUID uuid : listeners) {
+            last.subtitleShown.remove(uuid);
+        }
+
+        Bukkit.getScheduler().runTask(SimpleVoiceChatMusic.get(), () -> {
+            for (UUID uuid : listeners) {
+                Player player = Bukkit.getPlayer(uuid);
+
+                if (player != null && player.isOnline()) {
+                    player.sendActionBar(Component.empty());
+                    player.clearTitle();
+                }
+            }
+        });
+    }
 
     /** 网页用：取某首歌当前时间点的歌词行（无缓存返回 null）。 */
     public static NetEaseApi.LyricLine cachedLine(com.sedmelluq.discord.lavaplayer.track.AudioTrack track,
@@ -78,6 +115,30 @@ public final class LyricTask implements Runnable {
         }
     }
 
+    private static final Map<String, String[]> GRADIENTS = Map.of(
+            "gradient_blue_pink", new String[]{"#1e3a8a", "#f472b6"},
+            "gradient_purple_pink", new String[]{"#7c3aed", "#f472b6"},
+            "gradient_aqua_purple", new String[]{"#06b6d4", "#8b5cf6"},
+            "gradient_gold_pink", new String[]{"#f59e0b", "#ec4899"}
+    );
+
+    private static Component gradientFor(String text, String id) {
+        String[] pair = GRADIENTS.get(id);
+
+        if (pair == null) {
+            return null;
+        }
+
+        TextColor from = Text.parseColor(pair[0]);
+        TextColor to = Text.parseColor(pair[1]);
+
+        if (from == null || to == null) {
+            return null;
+        }
+
+        return Text.gradient(text, from, to);
+    }
+
     /** 去掉 B 站等标题里的装饰词，提高网易云匹配率 */
     private static String cleanTitle(String raw) {
         if (raw == null) {
@@ -105,8 +166,18 @@ public final class LyricTask implements Runnable {
             return;
         }
 
+        dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.Meta meta =
+                dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getIdentifier());
+
+        if (meta == null) {
+            meta = dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getInfo().uri);
+        }
+
         NetEaseApi.Song song = NetEaseApi.metaFor(track.getIdentifier());
-        List<NetEaseApi.LyricLine> lines;
+
+        if (song == null) {
+            song = NetEaseApi.metaFor(track.getInfo().uri);
+        }
 
         String kugouId = KugouApi.identifierOf(track.getIdentifier());
 
@@ -114,52 +185,81 @@ public final class LyricTask implements Runnable {
             kugouId = KugouApi.identifierOf(track.getInfo().uri);
         }
 
-        if (kugouId != null) {
-            dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.Meta kugouMeta =
-                    dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getInfo().uri);
+        String source = meta == null ? "" : meta.source();
 
-            if (kugouMeta == null) {
-                kugouMeta = dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getIdentifier());
+        if (source == null || source.isBlank()) {
+            if (kugouId != null) {
+                source = kugouId.startsWith("kugouconcept://") ? "kugouconcept" : "kugou";
+            } else if (song != null) {
+                source = "netease";
+            } else {
+                source = "other";
             }
-            String kugouTitle = kugouMeta != null ? kugouMeta.title() : track.getInfo().title;
-            String kugouArtist = kugouMeta != null ? kugouMeta.author() : track.getInfo().author;
-            lines = KugouApi.lyricsFor(kugouId, track.getDuration(),
-                    kugouTitle, kugouArtist);
+        }
 
-            if (lines == null) {
-                clearIfNeeded(group, listeners);
-                return;
+        List<NetEaseApi.LyricLine> lines;
+
+        switch (source) {
+            case "kugou", "kugouconcept" -> {
+                if (kugouId == null) {
+                    clearIfNeeded(group, listeners);
+                    return;
+                }
+
+                String kugouTitle = meta != null ? meta.title() : track.getInfo().title;
+                String kugouArtist = meta != null ? meta.author() : track.getInfo().author;
+                lines = KugouApi.lyricsFor(kugouId, track.getDuration(), kugouTitle, kugouArtist);
+
+                if (lines == null) {
+                    clearIfNeeded(group, listeners);
+                    return;
+                }
             }
-        } else if (song != null) {
-            lines = NetEaseApi.lyricsFor(song.id());
+            case "netease" -> {
+                if (song == null) {
+                    clearIfNeeded(group, listeners);
+                    return;
+                }
 
-            if (lines == null) {
-                // 还没取过：异步去取，下一 tick 自然显示
-                NetEaseApi.requestLyricAsync(song.id(), ignored -> {
-                });
-                clearIfNeeded(group, listeners);
-                return;
+                lines = NetEaseApi.lyricsFor(song.id());
+
+                if (lines == null) {
+                    NetEaseApi.requestLyricAsync(song.id(), ignored -> {
+                    });
+                    clearIfNeeded(group, listeners);
+                    return;
+                }
             }
-        } else {
-            // 其他音源（B 站 / YouTube / SoundCloud / 直链）：按歌名去网易云匹配歌词
-            dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.Meta meta =
-                    dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getIdentifier());
+            case "bilibili" -> {
+                // B 站：独立匹配，只用清理后的标题 + 时长，不混入 UP 主名
+                String title = meta != null ? meta.title() : track.getInfo().title;
+                String query = cleanTitle(title == null ? "" : title);
 
-            if (meta == null) {
-                meta = dev.klash.simpleVoiceChatMusic.audio.TrackMetadata.get(track.getInfo().uri);
+                if (query.isBlank()) {
+                    clearIfNeeded(group, listeners);
+                    return;
+                }
+
+                lines = NetEaseApi.lyricsForTitle(query, track.getDuration());
             }
+            default -> {
+                String title = meta != null ? meta.title() : track.getInfo().title;
+                String author = meta != null ? meta.author() : track.getInfo().author;
 
-            String title = meta != null ? meta.title() : track.getInfo().title;
-            String author = meta != null ? meta.author() : track.getInfo().author;
-            String query = cleanTitle(title)
-                    + (author == null || author.isBlank() ? "" : " " + cleanTitle(author));
+                if (title == null || title.isBlank() || title.equalsIgnoreCase("unknown title")) {
+                    clearIfNeeded(group, listeners);
+                    return;
+                }
 
-            lines = NetEaseApi.lyricsForTitle(query, track.getDuration());
-
-            if (lines == null) {
-                clearIfNeeded(group, listeners);
-                return;
+                String query = cleanTitle(title)
+                        + (author == null || author.isBlank() ? "" : " " + cleanTitle(author));
+                lines = NetEaseApi.lyricsForTitle(query, track.getDuration());
             }
+        }
+
+        if (lines == null) {
+            clearIfNeeded(group, listeners);
+            return;
         }
 
         if (lines.isEmpty()) {
@@ -189,15 +289,29 @@ public final class LyricTask implements Runnable {
                 continue;
             }
 
-            // 玩家自己关掉了歌词：跳过（不影响同组其他人）
-            if (PlayerPreferences.hideLyrics(player)) {
-                continue;
+            String colorPref = PlayerPreferences.lyricColor(player);
+            Component text = null;
+
+            if (colorPref != null && colorPref.startsWith("gradient_")) {
+                text = gradientFor(line.text(), colorPref);
             }
 
-            Component text = Messages.component(player, "lyrics.line", Ph.raw("text", line.text()));
+            if (text == null) {
+                TextColor single = color;
 
-            if (color != null) {
-                text = text.color(color);
+                if (colorPref != null && !colorPref.isBlank() && !colorPref.equals("default")) {
+                    TextColor custom = Text.parseColor(colorPref);
+
+                    if (custom != null) {
+                        single = custom;
+                    }
+                }
+
+                text = Messages.component(player, "lyrics.line", Ph.raw("text", line.text()));
+
+                if (single != null) {
+                    text = text.color(single);
+                }
             }
             if (bold) {
                 text = text.decorate(TextDecoration.BOLD);
@@ -206,19 +320,54 @@ public final class LyricTask implements Runnable {
                 text = text.font(font);
             }
 
-            player.sendActionBar(text);
+            if (PlayerPreferences.lyricsEnabled(player)) {
+                player.sendActionBar(text);
+            }
+
+            boolean wantSubtitle = settings.lyricsSubtitleEnabled()
+                    && PlayerPreferences.subtitleLyrics(player);
+
+            if (wantSubtitle) {
+                String trackKey = track.getIdentifier() + "|" + track.getInfo().uri;
+                long lineTime = line.timeMs();
+                SubtitleState previous = subtitleShown.get(uuid);
+
+                // 换歌或换行都立即刷新（连续重复的同一句歌词也能重新出现）
+                if (previous == null || !previous.track().equals(trackKey)
+                        || previous.lineTime() != lineTime) {
+                    subtitleShown.put(uuid, new SubtitleState(trackKey, lineTime));
+                    player.showTitle(Title.title(Component.empty(), text,
+                            Title.Times.times(Duration.ZERO, Duration.ofSeconds(60), Duration.ofSeconds(1))));
+                }
+            } else if (subtitleShown.remove(uuid) != null) {
+                player.clearTitle();
+            }
         }
     }
 
     private void clearIfNeeded(GroupManager group, List<UUID> listeners) {
-        if (!Boolean.TRUE.equals(showing.remove(group))) {
+        boolean wasShowing = Boolean.TRUE.equals(showing.remove(group));
+
+        if (!wasShowing) {
+            // 即使 ActionBar 没显示过，也可能有副标题残留
+            for (UUID uuid : listeners) {
+                if (subtitleShown.remove(uuid) != null) {
+                    Player player = Bukkit.getPlayer(uuid);
+                    if (player != null && player.isOnline()) {
+                        player.clearTitle();
+                    }
+                }
+            }
             return;
         }
 
         for (UUID uuid : listeners) {
             Player player = Bukkit.getPlayer(uuid);
-            if (player != null && player.isOnline() && !PlayerPreferences.hideLyrics(player)) {
+            if (player != null && player.isOnline() && PlayerPreferences.lyricsEnabled(player)) {
                 player.sendActionBar(Component.empty());
+            }
+            if (subtitleShown.remove(uuid) != null && player != null && player.isOnline()) {
+                player.clearTitle();
             }
         }
     }

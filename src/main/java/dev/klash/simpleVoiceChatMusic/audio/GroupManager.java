@@ -460,6 +460,7 @@ public class GroupManager {
         } catch (Exception e) {
             SimpleVoiceChatMusic.LOGGER.log(Level.WARNING, "Failed to broadcast cleanup message", e);
         } finally {
+            dev.klash.simpleVoiceChatMusic.ui.LyricTask.clearForGroup(this);
             this.hideAllBossBars();
 
             if (this.audioFrameSendingTask != null) this.audioFrameSendingTask.cancel(true);
@@ -511,7 +512,7 @@ public class GroupManager {
             }
 
             // 玩家自己关掉了进度条：收起并跳过
-            if (PlayerPreferences.hideProgress(player)) {
+            if (!PlayerPreferences.progressEnabled(player)) {
                 this.hideBossBar(uuid);
                 continue;
             }

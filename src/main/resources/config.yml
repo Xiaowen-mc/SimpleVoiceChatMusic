@@ -192,6 +192,9 @@ netease:
 lyrics:
   enabled: true
 
+  # 是否允许标题副标题栏显示歌词（玩家需自行开启，默认关闭）
+  subtitle: true
+
   # 刷新间隔（tick）。20 = 每秒；调小更跟手，但发包更频繁
   update-interval-ticks: 10
 

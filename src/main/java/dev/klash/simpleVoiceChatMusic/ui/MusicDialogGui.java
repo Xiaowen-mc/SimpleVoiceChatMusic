@@ -504,11 +504,18 @@ public final class MusicDialogGui {
                                 loopOptions(player, group))
                         .width(BODY_WIDTH)
                         .build(),
-                DialogInput.bool("hide_lyrics", Messages.component(player, "menu.input.hide-lyrics"))
-                        .initial(PlayerPreferences.hideLyrics(player))
+                DialogInput.singleOption("lyric_color", Messages.component(player, "menu.input.lyric-color"),
+                                lyricColorOptions(player))
+                        .width(BODY_WIDTH)
                         .build(),
-                DialogInput.bool("hide_progress", Messages.component(player, "menu.input.hide-progress"))
-                        .initial(PlayerPreferences.hideProgress(player))
+                DialogInput.bool("lyrics", Messages.component(player, "menu.input.lyrics"))
+                        .initial(PlayerPreferences.lyricsEnabled(player))
+                        .build(),
+                DialogInput.bool("progress", Messages.component(player, "menu.input.progress"))
+                        .initial(PlayerPreferences.progressEnabled(player))
+                        .build(),
+                DialogInput.bool("subtitle_lyrics", Messages.component(player, "menu.input.subtitle-lyrics"))
+                        .initial(PlayerPreferences.subtitleLyrics(player))
                         .build()
         );
 
@@ -540,14 +547,24 @@ public final class MusicDialogGui {
                                 runCommand(player, "music loop " + loop.id());
                             }
 
-                            Boolean hideLyrics = view.getBoolean("hide_lyrics");
-                            if (hideLyrics != null) {
-                                PlayerPreferences.setHideLyrics(player, hideLyrics);
+                            String lyricColor = safe(view.getText("lyric_color"));
+                            if (!lyricColor.isEmpty()) {
+                                PlayerPreferences.setLyricColor(player, lyricColor);
                             }
 
-                            Boolean hideProgress = view.getBoolean("hide_progress");
-                            if (hideProgress != null) {
-                                PlayerPreferences.setHideProgress(player, hideProgress);
+                            Boolean lyricsEnabled = view.getBoolean("lyrics");
+                            if (lyricsEnabled != null) {
+                                PlayerPreferences.setLyricsEnabled(player, lyricsEnabled);
+                            }
+
+                            Boolean progressEnabled = view.getBoolean("progress");
+                            if (progressEnabled != null) {
+                                PlayerPreferences.setProgressEnabled(player, progressEnabled);
+                            }
+
+                            Boolean subtitleLyrics = view.getBoolean("subtitle_lyrics");
+                            if (subtitleLyrics != null) {
+                                PlayerPreferences.setSubtitleLyrics(player, subtitleLyrics);
                             }
 
                             player.showDialog(buildMain(player));
@@ -683,9 +700,13 @@ public final class MusicDialogGui {
 
     private static Dialog dialog(Player player, Component title, List<DialogBody> body, List<DialogInput> inputs,
                                  List<ActionButton> actions, int columns, ActionButton exitAction) {
+        List<DialogBody> styled = new ArrayList<>();
+        styled.add(body(Messages.component(player, "menu.body.header")));
+        styled.addAll(body);
+
         DialogBase base = DialogBase.builder(title)
                 .canCloseWithEscape(true)
-                .body(body)
+                .body(styled)
                 .inputs(inputs)
                 .build();
 
@@ -840,6 +861,22 @@ public final class MusicDialogGui {
                     mode.id(),
                     Messages.component(player, mode.langKey()),
                     mode == current));
+        }
+
+        return options;
+    }
+
+    private static List<SingleOptionDialogInput.OptionEntry> lyricColorOptions(Player player) {
+        String current = PlayerPreferences.lyricColor(player);
+        List<String> ids = List.of("default", "blue", "pink", "gold", "green", "white",
+                "gradient_blue_pink", "gradient_purple_pink", "gradient_aqua_purple", "gradient_gold_pink");
+        List<SingleOptionDialogInput.OptionEntry> options = new ArrayList<>();
+
+        for (String id : ids) {
+            options.add(SingleOptionDialogInput.OptionEntry.create(
+                    id,
+                    Messages.component(player, "menu.color." + id),
+                    id.equals(current)));
         }
 
         return options;

@@ -111,7 +111,7 @@ public final class NetEaseApi {
     public static void remember(String url, Song song) {
         if (url != null && !url.isBlank()) {
             META_BY_URL.put(url, song);
-            TrackMetadata.put(url, song.title(), song.artist());
+            TrackMetadata.put(url, song.title(), song.artist(), "", "netease");
         }
     }
 
