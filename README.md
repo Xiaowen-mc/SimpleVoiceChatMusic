@@ -1,7 +1,7 @@
-# Simple Voice Chat Music —— Paper 语音聊天音乐插件 · 3.3.2
+# Simple Voice Chat Music —— Paper 语音聊天音乐插件 · 3.3.4
 
 > 本插件是 [Simple Voice Chat Music](https://modrinth.com/mod/simple-voice-chat-music)（ItzDerock 的 Fabric 模组）的 **Paper 移植版**。
-> 在语音聊天组里和好友一起听歌：B 站、网易云、YouTube、SoundCloud、直链音频都能点，支持图形菜单、滚动歌词和循环播放。
+> 在语音聊天组里和好友一起听歌：B 站、网易云、酷狗、酷狗概念版、直链音频都能点，支持图形菜单、滚动歌词、副标题歌词与统一网页收听。
 
 底层使用 [lavaplayer](https://github.com/lavalink-devs/lavaplayer) + [youtube-source](https://github.com/lavalink-devs/youtube-source)。
 
@@ -59,9 +59,10 @@ plugins/SimpleVoiceChatMusic/
 | `/music loop <off\|one\|all>` | 播放模式：顺序 / 单曲循环 / 列表循环 |
 | `/music collect <标识> [标题]` / `/music like` | 收藏歌曲到「我的喜欢」 |
 | `/music catalogue <list\|create\|play\|add\|remove\|delete> ...` | 管理收藏目录（歌单） |
-| `/music source [bilibili\|netease\|youtube\|soundcloud\|all\|reset]` | 查看 / 切换自己的默认音源 |
+| `/music source [bilibili\|netease\|kugou\|kugouconcept\|youtube\|soundcloud\|all\|reset]` | 查看 / 切换自己的默认音源 |
 | `/music menu` | 打开图形播放器菜单（1.21.7+） |
-| `/music login [netease\|bilibili]` | 管理员：扫码登录（二维码地图） |
+| `/music web [组名\|id\|off]` | 查看语音组网页地址 / 绑定主控组 / 解除绑定 |
+| `/music login [netease\|bilibili\|kugou\|kugouconcept]` | 管理员：扫码登录（二维码地图） |
 | `/music login <平台> status` / `logout` | 管理员：查看状态 / 退出登录 |
 | `/music login <平台> cookie <值>` | 管理员：用浏览器 Cookie 登录 |
 | `/music lang [auto\|en_us\|zh_cn]` | 切换提示语言 |
@@ -82,13 +83,38 @@ plugins/SimpleVoiceChatMusic/
 - 二级页面：
   - **播放队列**：当前歌曲 + 等待队列 + 一键清空；
   - **音量**：单独的音量滑块页；
-  - **设置**：低音、语言、循环模式、每玩家默认音源、隐藏歌词、隐藏进度条；
+  - **设置**：低音、语言、循环模式、每玩家默认音源、ActionBar歌词、Boss栏进度条、副标题歌词、歌词颜色；
+- 菜单标题、分隔线和按钮统一使用渐变与图标样式；
   - **我的音乐**：收藏目录列表、新建目录、查看目录内容、播放整个目录、删除自定义目录；
   - **高级**：正在播放详情、重置播放器、登录网易云 / 登录 B 站 / 退出登录、注册语音服务；
 - 每个二级页面都有「返回」，主界面有「关闭」。
 
 菜单里的按钮最终都会执行对应的 `/music ...` 命令，行为与手打命令完全一致。
 在低于 Paper 1.21.7 的服务端上，命令会返回清晰的「不支持」提示，而不是报错。
+
+---
+
+## 网页收听
+
+插件内置 HTTP 服务，全服共用一个公开网页，无需 token。
+
+- 默认端口 `14514`，浏览器打开 `http://服务器地址:14514/`；
+- 顶部标题「语音聊天群组音乐」，中间以 Steam 库样式展示所有语音组；
+- 底部固定进度条，显示当前歌曲与进度；
+- 卡片内显示实时频谱（基于群组实际音频），未播放显示 ♪；
+- 网页同步显示当前歌词；
+- 点击群组卡片即可开始收听。
+
+```yaml
+web:
+  enabled: true
+  port: 14514
+  public-url: ""
+  ssl:
+    enabled: false
+```
+
+`/music web` 列出语音组与网页地址；`/music web <组名|id>` 绑定主控组，无法加入语音组的玩家也能用菜单和网页；`/music web off` 解除绑定。
 
 ---
 
@@ -116,6 +142,8 @@ plugins/SimpleVoiceChatMusic/
 /music source              # 查看
 /music source netease      # 网易云
 /music source bilibili     # B 站
+/music source kugou        # 酷狗
+/music source kugouconcept # 酷狗概念版
 /music source youtube      # YouTube
 /music source soundcloud   # SoundCloud
 /music source all          # 全部音源：一次并发搜索所有音源
@@ -130,7 +158,7 @@ plugins/SimpleVoiceChatMusic/
 ```yaml
 music:
   max-search-results: 5        # 所有音源通用（1-50）
-  default-source: "bilibili"   # bilibili / netease / youtube / soundcloud / all
+  default-source: "bilibili"   # bilibili / netease / kugou / kugouconcept / youtube / soundcloud / all
   all-sources:
     youtube: true              # 连不上 YouTube 时设为 false
     soundcloud: true           # 连不上 SoundCloud 时设为 false
@@ -205,21 +233,31 @@ netease:
 
 ---
 
-## ActionBar 歌词
+## 歌词
 
-歌曲播放时在**物品栏上方**滚动显示当前歌词，严格跟随播放进度（按时间戳二分查找，拖动/切歌也能对齐）。
+歌词严格跟随播放进度（按时间戳二分查找，拖动/切歌也能对齐），找不到歌词时自动隐藏。
 
-- 网易云歌曲：使用官方 LRC 歌词；
-- B 站 / YouTube / SoundCloud / 直链：按「歌名 + 作者」去网易云匹配歌词；
-- 找不到歌词就不显示，切歌会清空残留；
-- 每个玩家可以在菜单设置里单独隐藏。
+- 显示位置：
+  - **ActionBar**：物品栏上方；
+  - **标题副标题栏**：配置文件默认开启，玩家可在设置中自行开启（默认关闭）。
+- 各音源使用独立的歌词匹配：
+  - 网易云：按歌曲 ID 获取官方 LRC；
+  - 酷狗 / 酷狗概念版：按歌曲标识符获取歌词（优先 KRC）；
+  - B 站：使用独立的标题 + 时长匹配；
+  - 直链与其它来源：使用独立的标题匹配分支。
+- 每位玩家可在设置中单独开启或关闭 ActionBar 歌词与副标题歌词，并选择歌词颜色：
+  - 跟随服务器、蓝色、粉色、金色、绿色、白色；
+  - 深蓝→粉紫、紫色→粉色、青色→紫色、金色→粉色渐变。
+- 歌词颜色只影响当前玩家本人。
+- 歌曲结束或队列清空时自动清除残留。
 
 ```yaml
 lyrics:
   enabled: true
+  subtitle: true         # 是否允许副标题歌词（玩家需自行开启）
   update-interval-ticks: 10
   offset-ms: 0           # 负数=提前显示，正数=延后显示
-  color: "blue"          # 颜色名或 #rrggbb（默认蓝色）
+  color: "blue"          # 服务器默认颜色：颜色名或 #rrggbb
   bold: true             # 默认加粗
   font: ""               # 留空=默认字体；也可填 minecraft:default 或资源包字体 ID
 ```
@@ -269,10 +307,12 @@ lyrics:
 保存在 `plugins/SimpleVoiceChatMusic/player-preferences.json`：
 
 - 默认搜索音源；
-- 是否隐藏 ActionBar 歌词；
-- 是否隐藏 Boss 栏进度。
+- ActionBar歌词（默认开）；
+- Boss栏进度条（默认开）；
+- 副标题歌词（默认关）；
+- 歌词颜色（跟随服务器 / 纯色 / 渐变）。
 
-菜单 → 设置 里修改，「应用设置」保存。
+菜单 → 设置 里修改，「应用设置」保存；所有开关均为**勾选即开启**，只影响当前玩家。
 
 ---
 
@@ -344,7 +384,7 @@ Never Gonna Give You Up [1:23/3:45]
 - `[当前/总时长]` 来自播放进度，条本身是原生 Boss 栏进度；
 - 按组、按玩家显示，各自使用自己的语言；
 - 时长未知时显示 `--:--`；
-- 默认**蓝色**，每位玩家可在菜单里单独隐藏。
+- 默认**蓝色**，每位玩家可在设置中单独开启或关闭「Boss栏进度条」。
 
 ```yaml
 bossbar:
@@ -506,7 +546,7 @@ general:
 
 ```bash
 mvn clean package
-# -> target/SimpleVoiceChatMusic-3.3.2.jar
+# -> target/SimpleVoiceChatMusic-3.3.4.jar
 ```
 
 需要 JDK 25；产物为 shade 后的胖 jar（已打包 lavaplayer、youtube-source、OkHttp、Gson 等）。
